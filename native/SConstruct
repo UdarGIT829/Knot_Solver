@@ -1,0 +1,11 @@
+#!/usr/bin/env python
+# Build the compiled rope solver:  scons            (desktop, debug template; what the editor loads)
+#                                  scons target=template_release
+#                                  scons platform=web threads=no   (needs Emscripten)
+env = SConscript("godot-cpp/SConstruct")
+env.Append(CPPPATH=["src/"])
+sources = Glob("src/*.cpp")
+library = env.SharedLibrary(
+    "../bin/libknotsolver{}{}".format(env["suffix"], env["SHLIBSUFFIX"]), source=sources
+)
+Default(library)

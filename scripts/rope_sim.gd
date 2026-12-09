@@ -120,7 +120,27 @@ static func resample(path: PackedVector3Array, step: float) -> PackedVector3Arra
 	return out
 
 # --- simulation -----------------------------------------------------------
+## Compiled solver (native/src/rope_solver.cpp): same math, much faster. Used
+## when the extension is loaded; otherwise the GDScript below runs. The two
+## give bit-identical results (see the fingerprint tests).
+var use_native := true
+static var _native: RefCounted = null
+static var _native_checked := false
+
+static func native_available() -> bool:
+	if not _native_checked:
+		_native_checked = true
+		if ClassDB.class_exists(&"RopeSolverNative"):
+			_native = ClassDB.instantiate(&"RopeSolverNative")
+	return _native != null
+
 func step(dt: float) -> void:
+	if use_native and native_available():
+		_native.step(self, dt)
+		return
+	_step_gdscript(dt)
+
+func _step_gdscript(dt: float) -> void:
 	hold_limited = false
 	step_count += 1
 	_build_contact_pairs()

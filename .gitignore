@@ -4,3 +4,9 @@
 
 # web build output
 build/
+
+# C++ solver: bindings are fetched by tools/native/build_solver.sh, build intermediates
+native/godot-cpp/
+native/**/*.o
+native/**/*.os
+.sconsign*.dblite

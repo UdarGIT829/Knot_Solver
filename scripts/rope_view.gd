@@ -7,6 +7,14 @@ var radius := 0.05
 var sides := 12
 var stripe_pitch := 0.16      # metres of rope per stripe turn
 var stripe_offset := 0.0      # shifts the stripes along the rope (shows rope running)
+# reused between frames: rebuilding these every frame was a big part of drawing cost
+var _verts := PackedVector3Array()
+var _norms := PackedVector3Array()
+var _cols := PackedColorArray()
+var _idx := PackedInt32Array()
+var _idx_key := Vector2i(-1, -1)
+var _ring_cos := PackedFloat32Array()
+var _ring_sin := PackedFloat32Array()
 
 func _init() -> void:
 	var mat := StandardMaterial3D.new()
@@ -26,10 +34,14 @@ func build(points: PackedVector3Array, colors: PackedColorArray, arc_step: float
 	var n := last - from_index
 	if n < 2:
 		return
-	var verts := PackedVector3Array(); verts.resize(n * sides)
-	var norms := PackedVector3Array(); norms.resize(n * sides)
-	var cols := PackedColorArray(); cols.resize(n * sides)
-	var idx := PackedInt32Array()
+	if _ring_cos.size() != sides:
+		_ring_cos.resize(sides); _ring_sin.resize(sides)
+		for j in sides:
+			_ring_cos[j] = cos(TAU * j / sides); _ring_sin[j] = sin(TAU * j / sides)
+	_verts.resize(n * sides); _norms.resize(n * sides); _cols.resize(n * sides)
+	var verts := _verts
+	var norms := _norms
+	var cols := _cols
 	var normal := Vector3.ZERO
 	for k in n:
 		var i := from_index + k
@@ -47,20 +59,27 @@ func build(points: PackedVector3Array, colors: PackedColorArray, arc_step: float
 		var base_col := colors[i] if i < colors.size() else Color.WHITE
 		for j in sides:
 			var ang := TAU * j / sides
-			var dir := normal * cos(ang) + binormal * sin(ang)
+			var dir := normal * _ring_cos[j] + binormal * _ring_sin[j]
 			verts[k * sides + j] = points[i] + dir * radius
 			norms[k * sides + j] = dir
 			var phase := fposmod(s / stripe_pitch + ang / TAU * 3.0, 1.0)
 			var shade := 0.82 if phase < 0.5 else 1.0
 			cols[k * sides + j] = Color(base_col.r * shade, base_col.g * shade, base_col.b * shade)
 	var rings := n if closed else n - 1
-	for k in rings:
-		var k2 := (k + 1) % n
-		for j in sides:
-			var j2 := (j + 1) % sides
-			var a0 := k * sides + j; var a1 := k * sides + j2
-			var b0 := k2 * sides + j; var b1 := k2 * sides + j2
-			idx.append_array([a0, b0, a1, a1, b0, b1])
+	if _idx_key != Vector2i(n, 1 if closed else 0):
+		_idx_key = Vector2i(n, 1 if closed else 0)
+		_idx.resize(rings * sides * 6)
+		var w := 0
+		for k in rings:
+			var k2 := (k + 1) % n
+			for j in sides:
+				var j2 := (j + 1) % sides
+				var a0 := k * sides + j; var a1 := k * sides + j2
+				var b0 := k2 * sides + j; var b1 := k2 * sides + j2
+				_idx[w] = a0; _idx[w + 1] = b0; _idx[w + 2] = a1
+				_idx[w + 3] = a1; _idx[w + 4] = b0; _idx[w + 5] = b1
+				w += 6
+	var idx := _idx
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts

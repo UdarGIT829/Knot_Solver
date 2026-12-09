@@ -22,6 +22,35 @@ var readout_row: HBoxContainer
 var caption: RichTextLabel
 var info: RichTextLabel
 var section_buttons: Array[Button] = []
+var solver_label: Label
+
+## Browser self-test, only when the page URL has ?selftest (normal visitors
+## never trigger it). Times the physics and reports to the server that served
+## the page, e.g. index.html?selftest or ?selftest&solver=gd (force GDScript).
+func _web_selftest() -> void:
+	var q := str(JavaScriptBridge.eval("location.search", true))
+	if not q.contains("selftest"):
+		return
+	if q.contains("solver=gd"):
+		RopeSim._native_checked = true
+		RopeSim._native = null
+		_refresh_solver_label()
+	for k in 60:
+		await get_tree().process_frame
+	var sim: RopeSim = sims[0].sim if not sims.is_empty() else null
+	var ms := -1.0
+	if sim:
+		var t0 := Time.get_ticks_usec()
+		for k in 60:
+			sim.step(1.0 / 60.0)
+		ms = (Time.get_ticks_usec() - t0) / 60000.0
+	var report := "selftest_native=%s&step_ms=%.3f&beads=%d" % [RopeSim.native_available(), ms, sim.pos.size() if sim else 0]
+	JavaScriptBridge.eval("fetch('selftest_report?%s').catch(function(){})" % report, true)
+
+func _refresh_solver_label() -> void:
+	var fast := RopeSim.native_available()
+	solver_label.text = "Physics: compiled C++ (fast)" if fast else "Physics: GDScript fallback (slow)"
+	solver_label.add_theme_color_override("font_color", Color(0.55, 0.85, 0.6) if fast else Color(0.95, 0.7, 0.4))
 
 var section := 0
 var knot_index := 0
@@ -103,11 +132,13 @@ func _ready() -> void:
 	if args.has("shot"):
 		shot_path = args.shot
 		shot_frames = int(args.get("frames", "120"))
-	_set_section(int(args.get("section", "0")))
+	_set_section(int(args.get("section", str(SEC_SB))))   # the sandbox is the main event
 	if args.has("pull_now") and section == 3:
 		_rg_start()
 	if args.has("demo") and section == SEC_SB:
 		_sandbox_demo()
+	if IS_WEB:
+		_web_selftest()
 	if args.has("pull_now") and section == SEC_UNTIE:
 		for s in sims:
 			untie_pull[s.sim.get_instance_id()] = true
@@ -161,6 +192,10 @@ func _build_ui() -> void:
 	help.add_theme_font_size_override("font_size", 12)
 	help.add_theme_color_override("font_color", Color(0.55, 0.57, 0.62))
 	side_box.add_child(help)
+	solver_label = Label.new()
+	solver_label.add_theme_font_size_override("font_size", 12)
+	side_box.add_child(solver_label)
+	_refresh_solver_label()
 
 	# centre: 3D view + caption + controls
 	var centre := VBoxContainer.new()
@@ -1802,25 +1837,56 @@ func _mirror_refresh_visual() -> void:
 # ---------------------------------------------------------------------------
 # Sandbox: knot recognition (runs on a worker thread)
 # ---------------------------------------------------------------------------
+var kid_last_pos := PackedVector3Array()
+
+## Knot recognition, only when it's worth doing: the rope has to have moved
+## since the last check (otherwise the answer can't have changed) and be
+## fairly still (a rope in motion will change again in a moment).
 func _knot_id_tick() -> void:
 	kid_timer += get_process_delta_time()
 	if kid_busy or kid_timer < 1.5 or _is_dragging():
 		return
-	kid_timer = 0.0
 	var sim: RopeSim = sims[0].sim
+	var moved := sim.pos.size() != kid_last_pos.size()
+	var fastest := 0.0
+	for i in sim.pos.size():
+		if not moved and sim.pos[i].distance_squared_to(kid_last_pos[i]) > 0.0004:   # 2 cm
+			moved = true
+		fastest = maxf(fastest, sim.vel[i].length_squared())
+	if not moved and not kid_results.is_empty():
+		kid_timer = 0.0
+		return
+	if fastest > 0.25 and kid_timer < 6.0:     # still moving faster than 0.5 m/s: wait (but not forever)
+		return
+	kid_timer = 0.0
+	kid_last_pos = sim.pos.duplicate()
 	var ropes := []
 	for r in sim.ropes:
 		ropes.append(sim.pos.slice(r.start, r.start + r.count))
 	kid_busy = true
-	var work := func() -> void:
-		var res := []
-		for pts in ropes:
-			res.append(KnotID.identify_rope(pts))
-		_knot_id_done.call_deferred(res)
 	if HAS_THREADS:
-		kid_task = WorkerThreadPool.add_task(work)
+		kid_task = WorkerThreadPool.add_task(func() -> void:
+			var res := []
+			for pts in ropes:
+				res.append(KnotID.identify_rope(pts))
+			_knot_id_done.call_deferred(res))
 	else:
-		work.call()      # web build: no threads, so check on the main thread (a brief hitch)
+		_knot_id_sliced(ropes)
+
+## Browser build (no threads): one viewpoint per frame, so the work is spread
+## thinly over ~11 frames instead of freezing the page for one long frame.
+func _knot_id_sliced(ropes: Array) -> void:
+	var res := []
+	for pts in ropes:
+		var views := []
+		for k in KnotID.VIEWS:
+			views.append(KnotID.identify_view(pts, k))
+			await get_tree().process_frame
+			if section != SEC_SB:
+				kid_busy = false
+				return
+		res.append(KnotID.combine_views(views))
+	_knot_id_done(res)
 
 func _knot_id_done(res: Array) -> void:
 	kid_busy = false
@@ -2213,7 +2279,7 @@ func _auto_frame(_delta: float) -> void:
 	if cam_user or orbiting or _is_dragging() or cam_anim:
 		return
 	_frame_tick += 1
-	if _frame_tick % 15 == 1 or _knot_pts.is_empty():
+	if _frame_tick % 45 == 1 or _knot_pts.is_empty():
 		_knot_pts = _knot_points()
 	_frame_points(_knot_pts, 1.5, false)
 
@@ -2231,6 +2297,14 @@ func _untie_shape(tight: bool) -> PackedVector3Array:
 	var path := RopeSim.resample(KnotShapes.overhand()[0], 0.04)
 	if not tight:
 		return path
+	if _tight_cache.is_empty() and FileAccess.file_exists(TIGHT_FILE):
+		# baked once (identical to simulating it here, but instant)
+		var data = JSON.parse_string(FileAccess.get_file_as_string(TIGHT_FILE))
+		var flat: Array = data.points
+		var baked := PackedVector3Array()
+		for k in range(0, flat.size(), 3):
+			baked.append(Vector3(flat[k], flat[k + 1], flat[k + 2]))
+		_tight_cache = baked
 	if _tight_cache.is_empty():
 		var sim := RopeSim.new(); sim.damping = 0.998; sim.bend_stiffness = 0.005
 		sim.mu_static = UNTIE_MU; sim.mu_kinetic = UNTIE_MU
@@ -2249,16 +2323,40 @@ func _untie_shape(tight: bool) -> PackedVector3Array:
 
 ## The stretch of rope that forms the knot (first to last crossing, seen from the front).
 static func _knot_body(pos: PackedVector3Array) -> Vector2i:
+	# Same answer as checking every pair of segments, but only nearby pairs
+	# are tested (uniform grid), so it costs ~O(n) instead of O(n^2).
 	var lo := 1 << 30
 	var hi := -1
-	for i in range(1, pos.size()):
-		for j in range(1, i - 3):
-			if Geometry2D.segment_intersects_segment(Vector2(pos[i-1].x, pos[i-1].y), Vector2(pos[i].x, pos[i].y), Vector2(pos[j-1].x, pos[j-1].y), Vector2(pos[j].x, pos[j].y)) != null:
-				lo = mini(lo, j); hi = maxi(hi, i)
+	var n := pos.size()
+	if n < 3:
+		return Vector2i(lo, hi)
+	var cell := 0.15
+	var grid := {}
+	for i in range(1, n):
+		var a := Vector2(pos[i - 1].x, pos[i - 1].y)
+		var b := Vector2(pos[i].x, pos[i].y)
+		for cx in range(floori(minf(a.x, b.x) / cell), floori(maxf(a.x, b.x) / cell) + 1):
+			for cy in range(floori(minf(a.y, b.y) / cell), floori(maxf(a.y, b.y) / cell) + 1):
+				var key := Vector2i(cx, cy)
+				if grid.has(key):
+					grid[key].append(i)
+				else:
+					grid[key] = [i]
+	for key in grid:
+		var segs: Array = grid[key]
+		for x in segs.size():
+			for y in range(x + 1, segs.size()):
+				var i: int = maxi(segs[x], segs[y])
+				var j: int = mini(segs[x], segs[y])
+				if j >= i - 3:
+					continue
+				if Geometry2D.segment_intersects_segment(Vector2(pos[i-1].x, pos[i-1].y), Vector2(pos[i].x, pos[i].y), Vector2(pos[j-1].x, pos[j-1].y), Vector2(pos[j].x, pos[j].y)) != null:
+					lo = mini(lo, j); hi = maxi(hi, i)
 	return Vector2i(lo, hi)
 
 const UNTIE_MU := 0.8      # grippy natural-fibre rope: makes the friction lesson clearest
 const UNTIE_HAND_LIMIT := 100.0
+const TIGHT_FILE := "res://data/tight_overhand.json"
 
 func _make_untie_sim(tight: bool, offset: Vector3, label: String, rings := true, pin_tail := false) -> Dictionary:
 	var sim := RopeSim.new()

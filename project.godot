@@ -24,3 +24,10 @@ window/size/viewport_height=900
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+
+[physics]
+
+common/physics_ticks_per_second=60
+; One physics step per drawn frame at most: on a slow machine the simulation
+; slows down instead of the interface freezing while it catches up.
+common/max_physics_steps_per_frame=1

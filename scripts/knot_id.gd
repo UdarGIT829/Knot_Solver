@@ -17,20 +17,48 @@ const MAX_CROSSINGS := 16      # 2^16 states is about the limit for GDScript
 # ---------------------------------------------------------------------------
 ## Returns {ok, crossings, poly, name, detail}
 static func identify_rope(points: PackedVector3Array, closed := false) -> Dictionary:
-	var dirs := [Vector3(0.05, 0.07, 1.0), Vector3(1.0, 0.11, 0.06), Vector3(0.09, 1.0, 0.13),
-		Vector3(0.6, 0.5, 0.62), Vector3(-0.55, 0.62, 0.5), Vector3(0.5, -0.6, 0.6)]
-	var best: Dictionary = {}
-	for d in dirs:
-		var g := gauss_code(points, (d as Vector3).normalized(), closed)
-		g = simplify(g)
-		if best.is_empty() or g.passes.size() < best.passes.size():
-			best = g
-	var n: int = best.passes.size() / 2
+	# Look from many directions and take a majority vote. (Trusting the single
+	# view with the fewest crossings was fragile: a tight knot seen nearly
+	# edge-on can hide a crossing, and that view then "wins" as an unknot.)
+	var views := []
+	for k in VIEWS:
+		views.append(identify_view(points, k, closed))
+	return combine_views(views)
+
+## One viewpoint's vote (k = 0..VIEWS-1). Cheap enough to do one per frame.
+static func identify_view(points: PackedVector3Array, k: int, closed := false) -> Dictionary:
+	var y := 1.0 - 2.0 * (k + 0.5) / VIEWS
+	var r := sqrt(maxf(0.0, 1.0 - y * y))
+	var v := Vector3(cos(k * 2.39996) * r, y, sin(k * 2.39996) * r)
+	var g := simplify(gauss_code(points, v, closed))
+	var n: int = g.passes.size() / 2
 	if n > MAX_CROSSINGS:
-		return {"ok": false, "crossings": n, "name": "", "detail": "too tangled to identify (%d crossings even after simplifying). Pull it tighter." % n}
-	var poly := jones(best)
-	var name := lookup(poly)
-	return {"ok": true, "crossings": n, "poly": poly, "name": name, "detail": poly_to_string(poly)}
+		return {}
+	var poly := jones(g)
+	return {"key": poly_key(poly), "n": n, "poly": poly}
+
+static func combine_views(views: Array) -> Dictionary:
+	var votes := {}
+	var best_for := {}
+	var tried := 0
+	for vw in views:
+		if vw.is_empty():
+			continue
+		tried += 1
+		votes[vw.key] = votes.get(vw.key, 0) + 1
+		if not best_for.has(vw.key) or vw.n < best_for[vw.key].n:
+			best_for[vw.key] = vw
+	if tried == 0:
+		return {"ok": false, "crossings": -1, "name": "", "detail": "too tangled to identify. Pull it tighter."}
+	var win := ""
+	for key in votes:
+		if win == "" or votes[key] > votes[win]:
+			win = key
+	var poly: Dictionary = best_for[win].poly
+	return {"ok": true, "crossings": best_for[win].n, "poly": poly, "name": lookup(poly), "detail": poly_to_string(poly),
+		"agreement": float(votes[win]) / tried}
+
+const VIEWS := 11     # spread evenly over the sphere (golden-angle spiral)
 
 # ---------------------------------------------------------------------------
 # 1+2. closure, projection, crossings
