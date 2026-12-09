@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knot Solver · Viraat Udar</title>
+<meta name="description" content="An interactive rope lab: tie knots, pull them tight and watch tension flow, test the capstan equation, untie them, and have the app recognise the knot you tied. Built in Godot 4; runs in the browser.">
+<style>
+  :root { --ink:#1b1f27; --muted:#5b6372; --line:#e3e6ec; --bg:#fff; --soft:#f5f7fa; --accent:#c2551f; --max:1040px; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  a { color:var(--accent); }
+  .wrap { max-width:var(--max); margin:0 auto; padding:0 24px; }
+  header { border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; justify-content:space-between; align-items:center; height:60px; }
+  header .name { font-weight:600; text-decoration:none; color:var(--ink); }
+  header nav a { margin-left:22px; text-decoration:none; color:var(--muted); font-size:15px; }
+  .hero { padding:64px 24px 40px; }
+  h1 { font-size:clamp(30px,4.6vw,46px); line-height:1.15; margin:0 0 18px; }
+  .lede { font-size:20px; color:var(--muted); max-width:720px; margin:0 0 30px; }
+  .buttons { display:flex; flex-wrap:wrap; gap:12px; }
+  .btn { display:inline-block; padding:12px 20px; border-radius:8px; font-weight:600; text-decoration:none; border:1px solid var(--line); color:var(--ink); }
+  .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  section { padding:56px 0; border-top:1px solid var(--line); }
+  h2 { font-size:26px; margin:0 0 18px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:24px; margin-top:26px; }
+  figure { margin:0; }
+  figcaption { font-size:14.5px; color:var(--muted); margin-top:8px; }
+  /* placeholder until screenshots exist: <img src="screenshots/NAME.jpg"> replaces .shot */
+  .shot { aspect-ratio:16/9; border-radius:8px; border:1px dashed #c6ccd6; background:var(--soft); display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:14px; }
+  .hero .shot { margin-top:44px; }
+  .narrow { max-width:760px; }
+  footer { padding:40px 0; color:var(--muted); font-size:14px; border-top:1px solid var(--line); }
+  @media (max-width:720px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="name" href="./">Knot Solver</a>
+  <nav><a href="#sections">Sections</a><a href="#physics">Physics</a><a href="https://github.com/UdarGIT829/Knot_Solver">GitHub</a></nav>
+</div></header>
+
+<div class="wrap hero">
+  <h1>How do knots actually hold?</h1>
+  <p class="lede">An interactive rope lab. Tie knots, pull them tight and watch the tension drain away inside them, hold 300&nbsp;kg with a 3&nbsp;kg weight and a post, untie them, and let the app tell you which knot you tied.</p>
+  <div class="buttons">
+    <a class="btn primary" href="demo/">Play in the browser</a>
+    <a class="btn" href="https://github.com/UdarGIT829/Knot_Solver">Source on GitHub</a>
+  </div>
+  <figure><div class="shot">screenshot: hero (Pull it: a tight overhand coloured by tension)</div></figure>
+</div>
+
+<section id="sections"><div class="wrap">
+  <h2>Eight sections</h2>
+  <div class="grid">
+    <figure><div class="shot">screenshot: tie</div><figcaption><b>1. Tie it</b> and <b>2. Pull it.</b> Trace the overhand, figure-eight, reef and granny, then pull them tight. Colour shows the real force each bit of rope carries.</figcaption></figure>
+    <figure><div class="shot">screenshot: capstan</div><figcaption><b>3. Why it holds.</b> Can a 3&nbsp;kg weight hold 300&nbsp;kg? Wrap the rope round a post and find out: it holds, slips or snaps, by the capstan equation.</figcaption></figure>
+    <figure><div class="shot">screenshot: reef_granny</div><figcaption><b>4. Reef vs granny.</b> Two knots that look alike. In slippery rope one locks and the other comes apart.</figcaption></figure>
+    <figure><div class="shot">screenshot: untie</div><figcaption><b>5. Knot or not?</b> and <b>6. Loose vs tight.</b> Why a rope knot is an "unknot" to a mathematician, and why a tight knot won't pull apart.</figcaption></figure>
+    <figure><div class="shot">screenshot: howto</div><figcaption><b>7. How to untie.</b> Loosen first, then draw the end out.</figcaption></figure>
+    <figure><div class="shot">screenshot: sandbox</div><figcaption><b>8. Sandbox.</b> Pins, sliding rings, mirrored hands, posts, cuts. Freehand a knot, record it, replay it, and get it recognised by its Jones polynomial.</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="physics"><div class="wrap narrow">
+  <h2>The physics, honestly</h2>
+  <p>The rope is a chain of beads joined by slightly stretchy links (extended position-based dynamics), with rope-on-rope friction. Tension shown is the force each link carries, and the model reproduces the capstan equation: rope over a post starts slipping at the predicted force ratio.</p>
+  <p>It is a teaching model, not engineering software: the rope can bend but not twist, and very tightly jammed knots are where it is weakest. Knots are identified by closing the rope's ends far away and computing the Jones polynomial from several viewpoints.</p>
+</div></section>
+
+<footer><div class="wrap">Made by Viraat Udar with Godot 4. <a href="https://github.com/UdarGIT829/Knot_Solver">Source</a>.</div></footer>
+</body>
+</html>
